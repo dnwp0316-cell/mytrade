@@ -70,7 +70,7 @@ def performance(C, B, by_cat, stamp):
     lo, hi = a.get_ylim(); ys = spread([x.iloc[-1] for _, x, _, _ in lines], (hi - lo) * 0.075)
     for (n, x, col, _), y in zip(lines, ys): end_label(a, x, f"{n} {x.iloc[-1] + 0.0:+.1f}%".replace("-0.0%", "0.0%"), col, y)
     a.yaxis.set_major_formatter(pct)                              # 선 끝에 이름이 있어 범례 생략
-    a.set_title("누적 손익률 — 같은 날 같은 금액을 지수에 넣었다면?")
+    a.set_title("누적 손익률 — 같은 날·같은 금액 지수 투자와 비교")
     cats = [c for c in CATS if c in by_cat.columns]
     v = by_cat.loc[t0:, cats]
     b.stackplot(v.index, v.T.values, colors=[CAT_COLOR[c] for c in cats], labels=cats, edgecolor="white", linewidth=1)
@@ -166,6 +166,6 @@ def montecarlo(MC, stamp):
                    va="center", fontsize=10, fontweight="bold", color=INK)
     a.set_xlim(0, p.index[-1] * 1.13); a.set_ylim(0, None); a.yaxis.set_major_formatter(eok)
     a.xaxis.set_major_formatter(mt.FuncFormatter(lambda v, _: f"{v:.0f}년")); a.legend(loc="upper left", fontsize=9)
-    a.set_title(f"앞으로 30년, 매달 같은 금액을 계속 넣으면? (과거 월수익률 {MC['hist']['months']}개월로 {MC_PATHS:,}회 시뮬레이션)")
+    a.set_title(f"30년 적립 시뮬레이션 — 과거 월수익률 {MC['hist']['months']}개월 · {MC_PATHS:,}회 부트스트랩")
     fig.text(0.99, 0.005, f"기준 {stamp} KST · 과거 수익률이 미래를 보장하지 않음", ha="right", fontsize=9, color=INK2)
     return png(fig, "montecarlo.png")

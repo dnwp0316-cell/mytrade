@@ -30,7 +30,7 @@ def read_notion(page):
     for p in N.query(dbs[DB["trade"]]):
         r = {k: N.val(p, k) for k in ["날짜", "종목이름", "티커", "매수/매도", "수량", "단가", "분류", "사유"]}
         r["일기"] = (N.val(p, DB["diary"]) or [None])[0]
-        if not all(r[k] for k in ["날짜", "종목이름", "티커", "수량", "단가", "분류"]):
+        if not all(r[k] for k in ["날짜", "종목이름", "티커", "수량", "분류"]):
             print(f"⚠️ 빈 칸이 있는 매매기록은 건너뜀: {r}"); continue
         r["티커"] = r["티커"].strip().upper(); r["티커"] = r["티커"].zfill(6) if r["티커"].isdigit() else r["티커"]
         r["매수/매도"] = r["매수/매도"] or "매수"; r["사유"] = r["사유"] or ""
@@ -47,6 +47,12 @@ def diary_trades(T, D, d):                                        # 일기에 �
 def compute(rows):
     T = P.trades_df(rows); today = now_kst().date()
     M = market.load(T, T["날짜"].min() - pd.Timedelta(days=15))
+    auto = T["단가"].isna()                                       # 단가를 비워 둔 매매 → 그날 종가(해외는 원화 환산)로 계산
+    for i in T.index[auto]:
+        T.loc[i, "단가"] = round(float(M["px"][T.loc[i, "티커"]].loc[P.on_idx(T.loc[i, "날짜"], M["idx"])]), 2)
+        print(f"ℹ️ 단가 자동: {T.loc[i, '날짜']:%Y-%m-%d} {T.loc[i, '종목이름']} → {T.loc[i, '단가']:,.2f}원")
+    T = T[T["단가"].notna()].copy(); T["금액"] = T["수량"] * T["단가"]; T["자동단가"] = auto
+    M["px"] = M["px"].ffill()
     H = P.holdings(T, M["px"].iloc[-1]); S = P.summary(H)
     C, by_cat = P.curve(T, M["px"], M["idx"])
     B = pd.DataFrame({n: P.bench_curve(T, M["bench"][n], M["idx"]) for n in M["bench"]})
@@ -84,7 +90,7 @@ def trade_table(t):
     rows = [["날짜", "종목이름", "티커", "매수/매도", "수량", "단가", "분류", "사유"]]
     for r in t.to_dict("records"):
         rows.append([f"{r['날짜']:%Y-%m-%d}", r["종목이름"], r["티커"], N.rt(r["매수/매도"], True, "red" if r["부호"] > 0 else "blue"),
-                     f"{r['수량']:,.0f}", won(r["단가"]), r["분류"], r["사유"]])
+                     f"{r['수량']:,.0f}", won(r["단가"]) + ("*" if r.get("자동단가") else ""), r["분류"], r["사유"]])
     return N.table(rows)
 
 def diary_blocks(d, t, h=N.para):
@@ -95,8 +101,8 @@ def build(R, img, D, news_items):
     last_C = R["C"]["손익률"].iloc[-1]; rel = {n: last_C - R["B"][n].iloc[-1] for n in R["B"]}
     B = {}
     # 📝 매매일기 (최근 1개만)
-    B["diary"] = (diary_blocks(D[-1], diary_trades(T, D, D[-1])) + [N.para(G_(f"👉 매매일기 {len(D)}개 전체는 아래 '{MORE_TITLE}'에서 최신순으로 볼 수 있어요"))]
-                  if D else [N.para("매매일기가 아직 없어요")])
+    B["diary"] = (diary_blocks(D[-1], diary_trades(T, D, D[-1])) + [N.para(G_(f"👉 매매일기 {len(D)}개 전체는 아래 '{MORE_TITLE}'에 최신순으로 정리됨"))]
+                  if D else [N.para("매매일기 없음")])
     # 📦 보유주식
     rows = [["종목이름", "티커", "평가금액", "수익", "수익률", "보유수량", "매입가", "평가단가", "분류"]]
     for h in H.to_dict("records"):
@@ -105,6 +111,7 @@ def build(R, img, D, news_items):
     rows.append([N.rt("합계", True), "", N.rt(won(S["평가"]), True), N.rt(sw(S["수익"]), True, updn(S["수익"])),
                  N.rt(sp(S["수익률"]), True, updn(S["수익률"])), "", N.rt(f"매입 {won(S['매입'])}", color="gray"), "", ""])
     note = "매입가 = 매수 당시 1주 평균단가 · 평가단가 = 지금 조회된 1주 가격 (해외 종목은 원/달러 환율로 환산)"
+    if R["T"]["자동단가"].any(): note += " · 단가를 비워 둔 매매는 그날 종가로 계산(*)"
     if R["M"]["fails"]: note += f" · ⚠️ 시세 조회 실패: {', '.join(R['M']['fails'])} (매매 단가로 대신 계산)"
     B["hold"] = [N.table(rows), N.para(G_(note))]
     # 🥧 분류별 비율
@@ -134,13 +141,13 @@ def build(R, img, D, news_items):
                              else "변동성이 지수 이상 → 개별 종목·환율 노출 점검 필요"))] if me else []) + [
         N.para(G_(f"TWR = 매일 (평가금액 − 그날 순입금) ÷ 전날 평가금액을 곱해 현금흐름 효과 제거 · 샤프 = (연환산 − 무위험 {RF * 100:.1f}%) ÷ 변동성 · 기간이 짧아 연환산 지표는 참고용"))]
     # 🎯 목표와 72의 법칙
-    dbl = (f"→ 이 속도면 약 {g['double']:.1f}년마다 자산 2배" if g["double"] == g["double"] else "→ 아직 플러스가 아니라 2배 기간은 계산 전 (적립식은 시간이 무기)")
+    dbl = (f"→ 이 속도면 약 {g['double']:.1f}년마다 자산 2배" if g["double"] == g["double"] else "→ 아직 마이너스라 2배 기간 계산 불가 (적립식은 시간이 무기)")
     B["goal"] = [N.para(N.rt("목표: 연 10% 복리 ", True), f"→ 72 ÷ 10 = {g['goal_double']:.1f}년마다 자산 2배"),
                  N.para(N.rt("현재 연환산 수익률(XIRR) ", True), N.rt(sp(g["xirr"]), True, updn(g["xirr"])), f" {dbl}"),
                  N.para(f"투자 {g['months']:.1f}개월째 · 월평균 {won(g['monthly'])}씩 적립 중 → 같은 금액을 연 10%로 계속 모으면"),
                  N.table([["기간", "넣은 원금", "연 10% 복리 예상", "원금 대비"]] +
                          [[f"{y}년", won(g["monthly"] * 12 * y), N.rt(won(g[f"fv{y}"]), True), f"{g[f'fv{y}'] / (g['monthly'] * 12 * y):.1f}배"] for y in (10, 20, 30)]),
-                 N.para(G_("※ XIRR은 매달 넣은 돈의 시점까지 반영한 연 수익률 · 투자 기간이 짧을수록 크게 출렁여요"))]
+                 N.para(G_("※ XIRR은 매달 넣은 돈의 시점까지 반영한 연 수익률임 · 투자 기간이 짧을수록 변동이 큼"))]
     # 🎲 몬테카를로
     MC = R["MC"]
     if MC:
@@ -152,7 +159,7 @@ def build(R, img, D, news_items):
             "  ·  ", N.rt("원금보다 적을 확률 ", True), N.rt(f"{MC['p_loss']:.1f}%", True, "blue")),
             N.para(G_(f"현재 평가금액 {won(R['S']['평가'])}에서 시작해 매달 {won(g['monthly'])}씩 넣는다고 가정 · 국내/해외 비중대로 섞은 지수의 과거 월수익률 {MC['hist']['months']}개월"
                       f"(연평균 {MC['hist']['mean']:.1f}%, 변동성 {MC['hist']['vol']:.1f}%)을 무작위 복원추출해 {MC_PATHS:,}가지 미래를 만든 결과"))]
-    else: B["mc"] = [N.para("과거 시세를 불러오지 못해 이번 실행에서는 시뮬레이션을 건너뛰었어요")]
+    else: B["mc"] = [N.para("과거 시세 조회 실패 → 이번 실행은 시뮬레이션 생략")]
     # ⚖️ 리밸런싱 체크
     rows = [["분류", "현재 비중", "목표 비중", "차이", "목표까지 조정", "상태"]]
     for r in R["R"].to_dict("records"):
@@ -174,8 +181,8 @@ def build(R, img, D, news_items):
                             ["해외 노출 자산 평가금액", won(fx["평가"])], ["해외 노출 자산 총수익", N.rt(sw(fx["수익"]), True, updn(fx["수익"]))],
                             ["├ 가격(지수) 효과", N.rt(sw(fx["가격효과"]), color=updn(fx["가격효과"]))],
                             ["└ 환율 효과", N.rt(sw(fx["환율효과"]), color=updn(fx["환율효과"]))]]),
-                   N.para(G_("환헤지가 없는 미국 ETF·주식 수익 ≈ 지수(가격) 수익 + 환율 변화 · 환율이 오르면(원화 약세) 같은 지수 수익에도 원화 수익이 커져요"))]
-    else: B["fx"] = [N.para("해외 노출 자산이 없어요")]
+                   N.para(G_("환헤지가 없는 미국 ETF·주식 수익 ≈ 지수(가격) 수익 + 환율 변화 · 환율이 오르면(원화 약세) 같은 지수 수익에도 원화 수익이 커짐"))]
+    else: B["fx"] = [N.para("해외 노출 자산 없음")]
     # 🤖 자동 진단 리포트 (규칙 기반)
     best, worst = H.loc[H["수익률"].idxmax()], H.loc[H["수익률"].idxmin()]
     lines = [[N.rt("총평  ", True), f"총평가 {won(S['평가'])}, 총수익 ", N.rt(f"{sw(S['수익'])} ({sp(S['수익률'])})", True, updn(S["수익"]))]]
@@ -204,14 +211,14 @@ def build(R, img, D, news_items):
                 몬테카를로=(dict(목표달성확률=round(R["MC"]["p_goal"], 1), 원금손실확률=round(R["MC"]["p_loss"], 1)) if R["MC"] else None))
     got = ai.report(data)
     if got: B["report"] = [N.callout("🧠", got[0]), N.para(N.rt("근거 지표", True))] + rule + [
-        N.para(G_(f"AI({got[1]})가 계산된 지표(JSON)만 근거로 매시간 새로 쓰는 코멘트 · 근거 지표는 투자 원칙 규칙 엔진의 결과 · 투자 권유가 아닌 개인 기록용"))]
-    else:   B["report"] = rule + [N.para(G_("투자 원칙(규칙 엔진)으로 숫자를 해석해 매시간 자동 작성 · GEMINI_API_KEY를 등록하면 AI 코멘트가 함께 표시돼요"))]
+        N.para(G_(f"AI({got[1]})가 계산된 지표(JSON)만 근거로 매시간 새로 작성함 · 근거 지표는 투자 원칙 규칙 엔진의 결과임 · 투자 권유가 아닌 개인 기록용"))]
+    else:   B["report"] = rule + [N.para(G_("투자 원칙(규칙 엔진)으로 숫자를 해석해 매시간 자동 작성함 · GEMINI_API_KEY 등록 시 AI 코멘트가 함께 표시됨"))]
     # 📰 보유종목 뉴스
     B["news"] = [N.bullet(N.rt(f"[{n}] ", True), N.rt(t, link=u or None), G_(f"  {s} {d}")) for n, t, u, s, d in news_items] \
-                or [N.para("최근 7일 뉴스를 불러오지 못했어요")]
+                or [N.para("최근 7일 뉴스 조회 실패")]
     B["news"].append(N.para(G_("출처: Google 뉴스 RSS · 최근 7일 · 종목(지수)별 2건")))
-    # ── 추가 블록 5개로 묶기 (블록마다 '왜 만들었나' + 핵심은 본문, 계산 방법·세부는 토글) ──
-    why  = lambda k: N.callout("💡", N.rt("왜 만들었나  ", True), WHY[k])
+    # ── 추가 블록 5개로 묶기 (블록마다 Roles + 핵심은 본문, 계산 방법·세부는 토글) ──
+    why  = lambda k: N.callout("💡", N.rt("Roles  ", True), ROLES[k])
     how  = lambda title, items: N.toggle(N.rt(title, True), [N.bullet(x) for x in items])
     out  = {k: B[k] for k in ["diary", "hold", "alloc"]}
     out["b1"] = [why("b1")] + B["perf"][:-1] + [N.h3("🌏 환율 효과 분리 (해외 노출 자산)")] + (B["fx"][:-1] if fx else B["fx"]) + [how("📐 계산 방법", [
@@ -227,7 +234,7 @@ def build(R, img, D, news_items):
         "투자 기간이 짧아 연환산 지표는 참고용"])]
     out["b3"] = [why("b3"), N.h3(f"리밸런싱 — 목표 비중 ±{REBAL_BAND}%p · {REBAL_MONTHS}개월마다 점검")] + B["rebal"] + \
                 [N.h3(f"손절 라인 — 지수 대비 {STOP_WARN}%p 주의 · {STOP_CUT}%p 손절 검토")] + B["stop"]
-    dbl = (f"→ 이 속도면 약 {g['double']:.1f}년마다 자산 2배" if g["double"] == g["double"] else "→ 아직 플러스가 아니라 2배 기간은 계산 전 (적립식은 시간이 무기)")
+    dbl = (f"→ 이 속도면 약 {g['double']:.1f}년마다 자산 2배" if g["double"] == g["double"] else "→ 아직 마이너스라 2배 기간 계산 불가 (적립식은 시간이 무기)")
     MC = R["MC"]
     out["b4"] = [why("b4"), N.para(N.rt("목표  ", True), f"연 10% 복리 → 72 ÷ 10 = {g['goal_double']:.1f}년마다 자산 2배"),
                  N.para(N.rt("현재 연환산 수익률(XIRR)  ", True), N.rt(sp(g["xirr"]), True, updn(g["xirr"])), f"  {dbl}"),
