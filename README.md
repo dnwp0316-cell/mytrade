@@ -1,13 +1,12 @@
-# 📈 My Trading Log — 이우제의 적립식 장기투자 대시보드
+# Final Project (26-2, AI 코딩을 통한 금융세상 읽기)
+# 📈 My Trading Log 
 
-노션 **My Trading Log** 페이지를 GitHub Actions가 **매시 30분** 자동 갱신하는 개인 투자 대시보드입니다.
-(AI코딩을통한금융세상읽기 · 14주차 대시보드 만들기 → 기말 개인 프로젝트)
 
 - 매매일기·매매일지 DB는 **읽기만** → 보유주식 재계산 + FinanceDataReader 현재가 반영 → 요약·표·차트·분석 갱신
 - 차트 PNG는 공개 저장소 **mychart**에 같은 경로로 덮어쓰고, 노션 이미지는 링크 끝 `?t=실행시각`만 바꿔 갱신
 - 시간은 모두 한국 표준시(KST) · 토큰은 코드에 없음 (GitHub Secrets)
 
-## 페이지 구성
+## Pages construction
 
 | 섹션 | 내용 | 사용 기술 |
 |---|---|---|
@@ -28,7 +27,7 @@
 
 커버 이미지도 매시간 총수익률·손익률 흐름으로 다시 그립니다.
 
-## 기술 스택 · 설계 포인트
+## Used techniques 
 
 - **자동화**: GitHub Actions `cron: 30 * * * *` + 수동 실행, `concurrency`로 겹쳐 실행 방지, Secrets로 토큰 관리
 - **멱등(idempotent) 노션 동기화**: 섹션 제목을 기준점으로 현재 블록 구조와 목표 구조를 비교 → 같으면 **바뀐 칸만 PATCH**, 다르면 그 섹션만 재구성. 표·이미지 블록은 지우지 않고 행·링크만 갱신하며, 초기화를 여러 번 실행해도 중복이 생기지 않음
@@ -37,7 +36,7 @@
 - **데이터 정합성**: 예시 매매의 단가는 매매일의 실제 종가로 채우고, 매매일기 속 수익률·환율도 그날의 실제 계산값으로 자동 기입
 - **시각화**: 분류 색 고정 순서, 상승=빨강/하락=파랑(국내 관례), 선 끝 직접 이름표, 이중 축 미사용
 
-## 파일 구조
+## Files formatting
 
 ```
 mytrade/
@@ -61,7 +60,7 @@ mytrade/
 └─ requirements.txt     # finance-datareader 등
 ```
 
-## 처음 설정 (한 번만)
+## Initial setting 
 
 1. **노션 통합 만들기**: https://www.notion.so/my-integrations → 새 통합 → *Internal Integration Secret* 복사
 2. **노션 페이지 연결**: `My Trading Log` 페이지(빈 페이지) → 오른쪽 위 `•••` → **연결(Connections)** → 방금 만든 통합 추가
@@ -78,13 +77,13 @@ mytrade/
 
 > 저장소 이름을 `mychart`가 아닌 다른 이름으로 만들었다면 `mytrade` → Settings → Variables에 `CHART_REPO` = `내아이디/저장소이름` 추가
 
-## 기록 추가하는 법
+## How to add records
 
 노션의 **매매일지** DB에 행을 추가하면 다음 실행 때 자동 반영됩니다.
 - 날짜 · 종목이름 · 티커(국내 6자리, 미국은 영문 티커) · 매수/매도 · 수량 · 단가(원, 해외는 원화 환산 단가) · 분류 · 사유
 - **매매일기** DB에 일기를 쓰고, 매매일지의 `매매일기` 칸에서 그 일기를 연결하면 일기 아래 표로 묶여 보입니다.
 
-## Colab에서 미리 테스트
+## Pilot test in Colab
 
 ```python
 !git clone https://github.com/<아이디>/mytrade.git   # private이면 토큰 필요 → 또는 파일 업로드
