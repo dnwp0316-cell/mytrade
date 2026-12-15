@@ -1,4 +1,4 @@
-# Final Project
+# Final Project (26-2, AI 코딩을 통한 금융세상 읽기)
 # 📈 My Trading Log — 적립식 장기투자 대시보드
 
 노션 **My Trading Log** 페이지를 GitHub Actions가 **매시 30분** 자동 갱신하는 개인 투자 대시보드입니다.
@@ -9,7 +9,7 @@
 - 차트 PNG는 공개 저장소 **mychart**에 같은 경로로 덮어쓰고, 노션 이미지는 링크 끝 `?t=실행시각`만 바꿔 갱신
 - 시간은 모두 한국 표준시(KST) · 토큰은 코드에 없음 (GitHub Secrets)
 
-## 페이지 구성
+## Page construction
 
 | 섹션 | 내용 | 기술 |
 |---|---|---|
@@ -28,7 +28,7 @@
 
 커버 이미지도 매시간 총수익률·손익률 흐름으로 다시 그립니다.
 
-## 파일 구조
+## File formatting
 
 ```
 mytrade/
@@ -51,7 +51,7 @@ mytrade/
 └─ requirements.txt     # finance-datareader 등
 ```
 
-## 처음 설정 (한 번만)
+## Initial setting options (if needed,,)
 
 1. **노션 통합 만들기**: https://www.notion.so/my-integrations → 새 통합 → *Internal Integration Secret* 복사
 2. **노션 페이지 연결**: `My Trading Log` 페이지(빈 페이지) → 오른쪽 위 `•••` → **연결(Connections)** → 방금 만든 통합 추가
@@ -67,13 +67,13 @@ mytrade/
 
 > 저장소 이름을 `mychart`가 아닌 다른 이름으로 만들었다면 `mytrade` → Settings → Variables에 `CHART_REPO` = `내아이디/저장소이름` 추가
 
-## 기록 추가하는 법
+## How to update records
 
 노션의 **매매일지** DB에 행을 추가하면 다음 실행 때 자동 반영됩니다.
 - 날짜 · 종목이름 · 티커(국내 6자리, 미국은 영문 티커) · 매수/매도 · 수량 · 단가(원, 해외는 원화 환산 단가) · 분류 · 사유
 - **매매일기** DB에 일기를 쓰고, 매매일지의 `매매일기` 칸에서 그 일기를 연결하면 일기 아래 표로 묶여 보입니다.
 
-## Colab에서 미리 테스트
+## Pilot test (Colab)
 
 ```python
 !git clone https://github.com/<아이디>/mytrade.git   # private이면 토큰 필요 → 또는 파일 업로드
