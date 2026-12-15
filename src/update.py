@@ -303,8 +303,10 @@ def main():
     top = [N.para(N.rt("📅 작성일자  ", True), f"{stamp} (KST)", G_("  · 매시 30분 자동 갱신")),
            N.para(N.rt("💰 총평가금액 ", True), won(S["평가"]), N.rt("   ·   총수익 ", True), N.rt(sw(S["수익"]), True, updn(S["수익"])),
                   N.rt("   ·   총수익률 ", True), N.rt(sp(S["수익률"]), True, updn(S["수익률"])))]
-    if [b["type"] for b in kids[:2]] == ["paragraph", "paragraph"]: N.sync_blocks(page, kids[:2], top, None)
-    else: print("⚠️ 페이지 맨 위 두 줄이 문단이 아니라서 요약을 못 고침 (Setup으로 만든 구조를 유지해 주세요)")
+    for pre, want in zip(["📅 작성일자", "💰 총평가"], top):            # 위치가 아니라 내용으로 찾음 → 위에 다른 줄을 추가해도 안전
+        b = next((b for b in kids[:10] if b["type"] == "paragraph" and N.plain(b).startswith(pre)), None)
+        if b: N.sync_blocks(page, [b], [want], None)
+        else: print(f"⚠️ '{pre}' 줄을 못 찾아 요약을 건너뜀")
 
     T = R["T"]
     B = build(R, img, D, news(H))
