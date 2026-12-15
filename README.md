@@ -1,8 +1,10 @@
-# 📈 My Trading Log — 이우제의 적립식 장기투자 대시보드
+# Final Project
+# 📈 My Trading Log — 적립식 장기투자 대시보드
 
 노션 **My Trading Log** 페이지를 GitHub Actions가 **매시 30분** 자동 갱신하는 개인 투자 대시보드입니다.
 (AI코딩을통한금융세상읽기 · 14주차 대시보드 만들기 → 기말 개인 프로젝트)
 
+## Ground rules
 - 매매일기·매매일지 DB는 **읽기만** → 보유주식 재계산 + FinanceDataReader 현재가 반영 → 요약·표·차트·분석 갱신
 - 차트 PNG는 공개 저장소 **mychart**에 같은 경로로 덮어쓰고, 노션 이미지는 링크 끝 `?t=실행시각`만 바꿔 갱신
 - 시간은 모두 한국 표준시(KST) · 토큰은 코드에 없음 (GitHub Secrets)
