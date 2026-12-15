@@ -193,7 +193,7 @@ def build(R, img, D, news_items):
     lines.append([N.rt("손절 라인  ", True), ("확인 필요: " + ", ".join(f"{r['종목이름']} {r['상태']}" for r in warn.to_dict("records")))
                   if len(warn) else "개별 종목 모두 정상 범위"])
     nm = (pd.Timestamp(R["today"]) + pd.offsets.MonthBegin(1)); nm = nm + pd.offsets.BDay(0)
-    lines.append([N.rt("다음 할 일  ", True), f"{nm:%Y-%m-%d} 정기 적립 (월평균 {won(g['monthly'])}) · 원칙대로 분할·장기·분산"])
+    lines.append([N.rt("다음 할 일  ", True), f"{nm.year}년 {nm.month}월 첫 영업일 정기 적립 (월평균 {won(g['monthly'])}) · 원칙대로 분할·장기·분산"])
     rule = [N.bullet(*l) for l in lines]
     data = dict(기준시각=now_kst().strftime("%Y-%m-%d %H:%M"), 총평가=round(S["평가"]), 총수익=round(S["수익"]), 총수익률=round(S["수익률"], 2),
                 지수대비_pp={k: round(v, 2) for k, v in rel.items()}, 종목별수익률={h["종목이름"]: round(h["수익률"], 2) for h in H.to_dict("records")},
@@ -209,7 +209,36 @@ def build(R, img, D, news_items):
     B["news"] = [N.bullet(N.rt(f"[{n}] ", True), N.rt(t, link=u or None), G_(f"  {s} {d}")) for n, t, u, s, d in news_items] \
                 or [N.para("최근 7일 뉴스를 불러오지 못했어요")]
     B["news"].append(N.para(G_("출처: Google 뉴스 RSS · 최근 7일 · 종목(지수)별 2건")))
-    return B
+    # ── 추가 블록 5개로 묶기 (블록마다 '왜 만들었나' + 핵심은 본문, 계산 방법·세부는 토글) ──
+    why  = lambda k: N.callout("💡", N.rt("왜 만들었나  ", True), WHY[k])
+    how  = lambda title, items: N.toggle(N.rt(title, True), [N.bullet(x) for x in items])
+    out  = {k: B[k] for k in ["diary", "hold", "alloc"]}
+    out["b1"] = [why("b1")] + B["perf"][:-1] + [N.h3("🌏 환율 효과 분리 (해외 노출 자산)")] + (B["fx"][:-1] if fx else B["fx"]) + [how("📐 계산 방법", [
+        "누적 손익률 = (평가금액 + 매도금액 − 매수금액) ÷ 누적 매수금액",
+        "지수 비교: 내가 매매한 날짜·금액 그대로 지수를 샀다고 가정한 가상 포트폴리오와 비교 (해외 지수는 원화 환산)",
+        "환율 효과 = 해외 노출 자산 평가금액 × (1 − 평균 매수환율 ÷ 현재 환율), 평균 매수환율은 원화 금액 가중 조화평균",
+        "가격(지수) 효과 = 해외 노출 자산 총수익 − 환율 효과"])]
+    out["b2"] = [why("b2")] + B["risk"][:-1] + [how("📐 계산 방법", [
+        "기준가(TWR): 매일 (평가금액 − 그날 순입금) ÷ 전날 평가금액 으로 수익률을 구해 곱함 → 적립식 입금 효과 제거, 1,000에서 시작",
+        "최대낙폭(MDD) = 기준가가 직전 최고점 대비 가장 많이 떨어진 비율",
+        f"변동성 = 일수익률 표준편차 × √252 · 샤프 = (연환산 수익률 − 무위험 {RF * 100:.1f}%) ÷ 변동성",
+        "베타 = Cov(내 수익률, 코스피200) ÷ Var(코스피200) · 상관관계 = 보유종목 일수익률의 피어슨 상관계수",
+        "투자 기간이 짧아 연환산 지표는 참고용"])]
+    out["b3"] = [why("b3"), N.h3(f"리밸런싱 — 목표 비중 ±{REBAL_BAND}%p · {REBAL_MONTHS}개월마다 점검")] + B["rebal"] + \
+                [N.h3(f"손절 라인 — 지수 대비 {STOP_WARN}%p 주의 · {STOP_CUT}%p 손절 검토")] + B["stop"]
+    dbl = (f"→ 이 속도면 약 {g['double']:.1f}년마다 자산 2배" if g["double"] == g["double"] else "→ 아직 플러스가 아니라 2배 기간은 계산 전 (적립식은 시간이 무기)")
+    MC = R["MC"]
+    out["b4"] = [why("b4"), N.para(N.rt("목표  ", True), f"연 10% 복리 → 72 ÷ 10 = {g['goal_double']:.1f}년마다 자산 2배"),
+                 N.para(N.rt("현재 연환산 수익률(XIRR)  ", True), N.rt(sp(g["xirr"]), True, updn(g["xirr"])), f"  {dbl}"),
+                 N.para(N.rt("적립 속도  ", True), f"투자 {g['months']:.1f}개월째 · 월평균 {won(g['monthly'])}")] + \
+                (B["mc"][:-1] if MC else B["mc"]) + [how("📐 계산 방법", [
+        "XIRR: 매달 넣은 날짜·금액과 현재 평가금액으로 순현재가치가 0이 되는 연 수익률을 이분법으로 계산",
+        f"연 10% 복리로 계속 모으면: 10년 {won(g['fv10'])} · 20년 {won(g['fv20'])} · 30년 {won(g['fv30'])} (매달 {won(g['monthly'])})",
+        (f"몬테카를로: 국내/해외 비중대로 섞은 지수의 과거 월수익률 {MC['hist']['months']}개월(연평균 {MC['hist']['mean']:.1f}%, 변동성 {MC['hist']['vol']:.1f}%)을 "
+         f"무작위 복원추출(부트스트랩)해 {MC_PATHS:,}가지 미래를 만들고 분위수(10·25·50·75·90%)를 계산" if MC else "몬테카를로: 과거 시세를 불러오지 못해 이번 실행은 생략"),
+        "과거 수익률이 미래를 보장하지 않음 · 개인 기록용"])]
+    out["b5"] = [why("b5")] + B["report"] + [N.toggle(N.rt("📰 보유종목 관련 뉴스 (최근 7일, 종목별 2건)", True), B["news"])]
+    return out
 
 ### 4. 보유주식 데이터베이스: 없으면 만들고, 열을 확인·보충하고, 행을 갱신
 HOLD_PROPS = {"티커": {"rich_text": {}}, "평가금액": {"number": {"format": "won"}}, "수익": {"number": {"format": "won"}},

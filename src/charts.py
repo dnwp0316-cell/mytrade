@@ -118,7 +118,7 @@ def cover(S, C, stamp):
         x = np.linspace(0.52, 0.97, len(s)); y = 0.33 + (s - s.min()) / (s.max() - s.min() + 1e-9) * 0.3
         ax.plot(x, y, color="white", alpha=0.5, lw=3); ax.fill_between(x, 0.3, y, color="white", alpha=0.08)
     ax.text(0.04, 0.62, "My Trading Log", color="white", fontsize=40, fontweight="bold", va="center")
-    ax.text(0.04, 0.44, f"{OWNER}의 적립식 장기투자 대시보드 · 분산 · 분할 · 장기", color="#cce3fd", fontsize=17, va="center")
+    ax.text(0.04, 0.44, "적립식 장기투자 대시보드 · 분산 · 분할 · 장기", color="#cce3fd", fontsize=17, va="center")
     sign = "▲" if S["수익률"] >= 0 else "▼"
     ax.text(0.96, 0.74, f"{sign} {S['수익률']:+.2f}%  ·  {S['평가'] / 1e4:,.0f}만원", color="white", fontsize=18,
             fontweight="bold", ha="right", va="center")

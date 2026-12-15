@@ -48,6 +48,7 @@ bullet  = lambda *x: _blk("bulleted_list_item", list(x))
 quote   = lambda *x: _blk("quote", list(x))
 callout = lambda emoji, *x: _blk("callout", list(x), icon={"type": "emoji", "emoji": emoji}, color="gray_background")
 divider = lambda: {"type": "divider", "divider": {}}
+toggle  = lambda title, kids: {"type": "toggle", "toggle": {"rich_text": rts(title), "children": kids}}   # 접기 블록 (자식 1단계만)
 image   = lambda url: {"type": "image", "image": {"type": "external", "external": {"url": url}}}
 
 def table(rows, header=True):                                  # rows: [[셀, ...], ...] 첫 행 = 머리글
@@ -90,7 +91,10 @@ def _same(cur, want):
 
 def _update(c, w):
     t = c["type"]
-    if t in TEXT and sig(c[t]["rich_text"]) != sig(w[t]["rich_text"]):
+    if t == "toggle":                                          # 토글: 제목 수정 + 안쪽 블록도 같은 방식으로 동기화
+        if sig(c[t]["rich_text"]) != sig(w[t]["rich_text"]): req("PATCH", f"/blocks/{c['id']}", {t: {"rich_text": w[t]["rich_text"]}})
+        sync_blocks(c["id"], children(c["id"]), w[t]["children"], None)
+    elif t in TEXT and sig(c[t]["rich_text"]) != sig(w[t]["rich_text"]):
         req("PATCH", f"/blocks/{c['id']}", {t: {"rich_text": w[t]["rich_text"]}})
     elif t == "image" and c["image"].get("external", {}).get("url") != w["image"]["external"]["url"]:
         req("PATCH", f"/blocks/{c['id']}", {"image": {"external": w["image"]["external"]}})
