@@ -1,0 +1,25 @@
+# 최초 1회 수동 실행: 페이지 구조 + 매매일기·매매일지 DB + 예시 기록 + 첫 갱신 (다시 실행해도 기존 내용은 유지)
+name: Setup (first run only)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - name: 한글 글꼴 설치
+        run: (sudo apt-get update -qq && sudo apt-get install -y -qq fonts-nanum) > /dev/null || echo "글꼴 설치 실패 → 기본 글꼴 사용"
+      - name: 패키지 설치
+        run: pip install -q -r requirements.txt
+      - name: 노션 초기화 + 첫 갱신
+        env:
+          NOTION_TOKEN:   ${{ secrets.NOTION_TOKEN }}
+          GH_CHART_TOKEN: ${{ secrets.GH_CHART_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}   # 선택: 없으면 규칙 기반 리포트
+          TZ: Asia/Seoul
+        run: python src/init_notion.py
