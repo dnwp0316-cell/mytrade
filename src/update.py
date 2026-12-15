@@ -182,7 +182,8 @@ def build(R, img, D, news_items):
     if rel:
         k = max(rel, key=rel.get); j = min(rel, key=rel.get)
         lines.append([N.rt("지수 비교  ", True), f"{k}보다 {rel[k]:+.1f}%p, {j}보다 {rel[j]:+.1f}%p → " +
-                      ("모든 지수보다 앞서는 중" if rel[j] >= 0 else "지수보다 뒤처진 부분이 있어 지수 비중 유지가 유리") ])
+                      ("모든 지수보다 앞서는 중" if rel[j] >= 0 else f"{k}보다는 낫지만 {j}보다 뒤처짐 → 목표 비중대로 지수 적립 유지" if rel[k] >= 0
+                       else "모든 지수보다 뒤처짐 → 개별 종목 비중과 손절 라인 점검") ])
     lines.append([N.rt("종목  ", True), f"최고 {best['종목이름']} ", N.rt(sp(best["수익률"]), True, updn(best["수익률"])),
                   f" · 최저 {worst['종목이름']} ", N.rt(sp(worst["수익률"]), True, updn(worst["수익률"]))])
     if fx: lines.append([N.rt("환율  ", True), f"해외자산 수익 중 환율 효과 {sw(fx['환율효과'])} (평균 매수 {fx['평균환율']:,.0f}원 → 현재 {fx['현재환율']:,.0f}원)"])
