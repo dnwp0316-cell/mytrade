@@ -9,7 +9,7 @@ import pandas as pd, requests
 import xml.etree.ElementTree as ET
 from urllib.parse import quote
 from config import *
-import notion as N, market, portfolio as P, charts, github_chart as G
+import notion as N, market, portfolio as P, charts, github_chart as G, ai
 
 ### 0. 표기 도우미
 won  = lambda v: f"{v:,.0f}원"
@@ -51,8 +51,17 @@ def compute(rows):
     C, by_cat = P.curve(T, M["px"], M["idx"])
     B = pd.DataFrame({n: P.bench_curve(T, M["bench"][n], M["idx"]) for n in M["bench"]})
     R, nxt = P.rebalance(H, T["날짜"].min(), today)
-    return dict(T=T, M=M, H=H, S=S, C=C, by_cat=by_cat, B=B, R=R, nxt=nxt, today=today,
-                goal=P.goal(T, H, today), stop=P.stop_monitor(T, H, M), fx=P.fx_effect(T, H, M["fx"]))
+    M["held"] = set(H["티커"]); RK, corr = P.risk(C, M)
+    g = P.goal(T, H, today); MC = None
+    try:                                                          # 몬테카를로: 국내/해외 비중대로 지수 월수익률을 섞음
+        mret = market.monthly_returns(MC_START)
+        dom = H[H["분류"].isin(["국내종목", "국내ETF"])]["평가금액"].sum() / S["평가"]
+        us = [n for n in mret if n != "코스피200"]
+        w = ({"코스피200": dom} if "코스피200" in mret else {}) | {n: (1 - dom) / len(us) for n in us}
+        if len(mret) >= 24 and w: MC = P.montecarlo(mret, w, S["평가"], max(g["monthly"], 0))
+    except Exception as e: print(f"⚠️ 몬테카를로 건너뜀: {e}")
+    return dict(T=T, M=M, H=H, S=S, C=C, by_cat=by_cat, B=B, R=R, nxt=nxt, today=today, RK=RK, corr=corr, MC=MC,
+                goal=g, stop=P.stop_monitor(T, H, M), fx=P.fx_effect(T, H, M["fx"]))
 
 def news(H, n=2):                                                  # 구글 뉴스 RSS (키 불필요), 종목당 최근 2건
     out = []
@@ -108,6 +117,22 @@ def build(R, img, D, news_items):
     B["perf"] = ([N.image(img["performance"])] if img.get("performance") else []) + [N.para(*vs)] + \
                 ([N.image(img["stocks"])] if img.get("stocks") else []) + \
                 [N.para(G_("누적 손익률 = (평가금액 + 매도금액 − 매수금액) ÷ 누적 매수금액 · 해외 지수는 원화로 환산해 환율 효과까지 같은 조건으로 비교"))]
+    # 🛡️ 위험 분석
+    RK = R["RK"]; cols = list(RK)
+    f2 = lambda v, fmt: "—" if v != v else fmt.format(v)
+    rows = [["지표"] + cols,
+            ["기간 수익률 (TWR)"] + [f2(RK[c]["TWR"], "{:+.2f}%") for c in cols],
+            ["연환산 수익률"] + [f2(RK[c]["연환산"], "{:+.1f}%") for c in cols],
+            ["변동성 (연)"] + [f2(RK[c]["변동성"], "{:.1f}%") for c in cols],
+            ["최대낙폭 (MDD)"] + [N.rt(f2(RK[c]["MDD"], "{:.1f}%"), c == cols[0], "blue") for c in cols],
+            ["샤프지수"] + [f2(RK[c]["샤프"], "{:.2f}") for c in cols],
+            ["베타 (코스피200=1)"] + [f2(RK[c]["베타"], "{:.2f}") for c in cols]]
+    me = RK.get("내 포트폴리오")
+    B["risk"] = ([N.image(img["risk"])] if img.get("risk") else []) + [N.table(rows)] + ([N.para(
+        N.rt("기준가 ", True), f"1,000 → {me['nav'].iloc[-1]:,.1f} (입출금 효과를 뺀 펀드식 기준가)  ·  ",
+        N.rt("해석 ", True), ("변동성이 코스피200보다 낮아 분산 효과가 나타나는 중" if "코스피200" in RK and me["변동성"] < RK["코스피200"]["변동성"]
+                             else "변동성이 지수 이상 → 개별 종목·환율 노출 점검 필요"))] if me else []) + [
+        N.para(G_(f"TWR = 매일 (평가금액 − 그날 순입금) ÷ 전날 평가금액을 곱해 현금흐름 효과 제거 · 샤프 = (연환산 − 무위험 {RF * 100:.1f}%) ÷ 변동성 · 기간이 짧아 연환산 지표는 참고용"))]
     # 🎯 목표와 72의 법칙
     dbl = (f"→ 이 속도면 약 {g['double']:.1f}년마다 자산 2배" if g["double"] == g["double"] else "→ 아직 플러스가 아니라 2배 기간은 계산 전 (적립식은 시간이 무기)")
     B["goal"] = [N.para(N.rt("목표: 연 10% 복리 ", True), f"→ 72 ÷ 10 = {g['goal_double']:.1f}년마다 자산 2배"),
@@ -116,6 +141,18 @@ def build(R, img, D, news_items):
                  N.table([["기간", "넣은 원금", "연 10% 복리 예상", "원금 대비"]] +
                          [[f"{y}년", won(g["monthly"] * 12 * y), N.rt(won(g[f"fv{y}"]), True), f"{g[f'fv{y}'] / (g['monthly'] * 12 * y):.1f}배"] for y in (10, 20, 30)]),
                  N.para(G_("※ XIRR은 매달 넣은 돈의 시점까지 반영한 연 수익률 · 투자 기간이 짧을수록 크게 출렁여요"))]
+    # 🎲 몬테카를로
+    MC = R["MC"]
+    if MC:
+        p = MC["pct"]; rows = [["기간", "넣은 원금", "비관 (하위 10%)", "보통 (중앙값)", "낙관 (상위 10%)", "연 10% 목표"]]
+        for y in (10, 20, 30):
+            q = p.loc[y]; rows.append([f"{y}년 뒤", won(MC["principal"].loc[y]), won(q.p10), N.rt(won(q.p50), True), won(q.p90), won(MC["goal"].loc[y])])
+        B["mc"] = ([N.image(img["montecarlo"])] if img.get("montecarlo") else []) + [N.table(rows), N.para(
+            N.rt("30년 뒤 목표(연 10%) 달성 확률 ", True), N.rt(f"{MC['p_goal']:.1f}%", True, "red"),
+            "  ·  ", N.rt("원금보다 적을 확률 ", True), N.rt(f"{MC['p_loss']:.1f}%", True, "blue")),
+            N.para(G_(f"현재 평가금액 {won(R['S']['평가'])}에서 시작해 매달 {won(g['monthly'])}씩 넣는다고 가정 · 국내/해외 비중대로 섞은 지수의 과거 월수익률 {MC['hist']['months']}개월"
+                      f"(연평균 {MC['hist']['mean']:.1f}%, 변동성 {MC['hist']['vol']:.1f}%)을 무작위 복원추출해 {MC_PATHS:,}가지 미래를 만든 결과"))]
+    else: B["mc"] = [N.para("과거 시세를 불러오지 못해 이번 실행에서는 시뮬레이션을 건너뛰었어요")]
     # ⚖️ 리밸런싱 체크
     rows = [["분류", "현재 비중", "목표 비중", "차이", "목표까지 조정", "상태"]]
     for r in R["R"].to_dict("records"):
@@ -157,7 +194,17 @@ def build(R, img, D, news_items):
                   if len(warn) else "개별 종목 모두 정상 범위"])
     nm = (pd.Timestamp(R["today"]) + pd.offsets.MonthBegin(1)); nm = nm + pd.offsets.BDay(0)
     lines.append([N.rt("다음 할 일  ", True), f"{nm:%Y-%m-%d} 정기 적립 (월평균 {won(g['monthly'])}) · 원칙대로 분할·장기·분산"])
-    B["report"] = [N.bullet(*l) for l in lines] + [N.para(G_("숫자를 규칙(원칙)으로 해석해 매시간 자동으로 쓰는 리포트예요 · 투자 권유가 아닌 개인 기록용"))]
+    rule = [N.bullet(*l) for l in lines]
+    data = dict(기준시각=now_kst().strftime("%Y-%m-%d %H:%M"), 총평가=round(S["평가"]), 총수익=round(S["수익"]), 총수익률=round(S["수익률"], 2),
+                지수대비_pp={k: round(v, 2) for k, v in rel.items()}, 종목별수익률={h["종목이름"]: round(h["수익률"], 2) for h in H.to_dict("records")},
+                위험={k: {m: round(v[m], 2) for m in ["TWR", "변동성", "MDD", "샤프", "베타"] if v[m] == v[m]} for k, v in R["RK"].items()},
+                환율효과=({k: round(v, 1) for k, v in fx.items()} if fx else None), 리밸런싱=R["R"][["분류", "현재", "목표", "필요"]].round(1).to_dict("records"),
+                손절점검={r["종목이름"]: r["상태"] for r in R["stop"].to_dict("records")}, XIRR=round(g["xirr"], 2), 월평균적립=round(g["monthly"]),
+                몬테카를로=(dict(목표달성확률=round(R["MC"]["p_goal"], 1), 원금손실확률=round(R["MC"]["p_loss"], 1)) if R["MC"] else None))
+    got = ai.report(data)
+    if got: B["report"] = [N.callout("🧠", got[0]), N.para(N.rt("근거 지표", True))] + rule + [
+        N.para(G_(f"AI({got[1]})가 계산된 지표(JSON)만 근거로 매시간 새로 쓰는 코멘트 · 근거 지표는 투자 원칙 규칙 엔진의 결과 · 투자 권유가 아닌 개인 기록용"))]
+    else:   B["report"] = rule + [N.para(G_("투자 원칙(규칙 엔진)으로 숫자를 해석해 매시간 자동 작성 · GEMINI_API_KEY를 등록하면 AI 코멘트가 함께 표시돼요"))]
     # 📰 보유종목 뉴스
     B["news"] = [N.bullet(N.rt(f"[{n}] ", True), N.rt(t, link=u or None), G_(f"  {s} {d}")) for n, t, u, s, d in news_items] \
                 or [N.para("최근 7일 뉴스를 불러오지 못했어요")]
@@ -207,7 +254,9 @@ def main():
     print(f"✅ {stamp} 총평가 {won(S['평가'])} · 총수익 {sw(S['수익'])} ({sp(S['수익률'])}) · 보유 {len(H)}종목")
     print(H[["종목이름", "보유수량", "매입가", "평가단가", "평가금액", "수익률"]].round(2).to_string(index=False))
 
+    names = dict(zip(H["티커"], H["종목이름"]))
     png = {"allocation": charts.alloc(H, stamp), "performance": charts.performance(C, R["B"], R["by_cat"], stamp),
+           "risk": charts.risk(R["RK"], R["corr"], names, stamp), **({"montecarlo": charts.montecarlo(R["MC"], stamp)} if R["MC"] else {}),
            "stocks": charts.stocks(H, R["T"], R["M"]["fx"], R["fx"], stamp), "cover": charts.cover(S, C, stamp)}
     img = {k: G.push(f"{k}.png", v, stamp) for k, v in png.items()}
     if local: print(f"🖼️ 차트 미리보기: {os.path.abspath(OUT_DIR)}"); return R
@@ -222,7 +271,7 @@ def main():
 
     T = R["T"]
     B = build(R, img, D, news(H))
-    for k in ["diary", "hold", "alloc", "perf", "goal", "rebal", "stop", "fx", "report", "news"]:
+    for k in ORDER:
         N.sync_section(page, SEC[k], B[k]); print(f"  · {SEC[k]} 갱신")
 
     more = N.child_page(page, MORE_TITLE)                            # 매매일기 more: 최신순 전체

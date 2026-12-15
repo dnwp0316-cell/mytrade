@@ -20,16 +20,24 @@ REBAL_BAND   = 5          # 목표 대비 ±5%p 벗어나면 리밸런싱
 REBAL_MONTHS = 6          # 6개월마다 리밸런싱 점검
 GOAL_RATE    = 0.10       # 목표 수익률 (연복리 10%)
 STOP_WARN, STOP_CUT = -5, -10                                          # 지수 대비 -5%p 주의, -10%p 손절 검토
+RF        = 0.025          # 무위험수익률 가정 (연, 샤프지수 계산용)
+MC_START  = "2010-01-01"   # 몬테카를로: 이 날짜 이후 실제 월수익률로 시뮬레이션
+MC_PATHS  = 10000          # 시뮬레이션 횟수
+AI_MODELS = ["gemini-flash-latest", "gemini-2.5-flash"]               # GEMINI_API_KEY 있을 때 앞에서부터 시도
 
 ### 3. 벤치마크 (FinanceDataReader 심볼, 앞에서부터 시도)
 BENCH   = {"코스피200": ["KS200", "102110"], "S&P500": ["US500", "SPY"], "나스닥100": ["^NDX", "QQQ"]}  # 실패 시 추종 ETF로 대체
 BENCH_KRW = {"코스피200": False, "S&P500": True, "나스닥100": True}    # True면 원화로 환산해 비교
 STOCK_BENCH = {"국내종목": "코스피200", "해외종목": "S&P500"}          # 개별종목 손절 비교 기준 지수
 
+SHORT = {"102110": "코스피200 ETF", "360750": "S&P500 ETF", "367380": "나스닥100 ETF", "SCHD": "SCHD"}   # 차트용 짧은 이름
+
 ### 4. 노션 섹션 제목 (페이지에서 이 제목으로 위치를 찾음 → 바꾸면 안 됨)
 SEC = dict(diary="📝 매매일기", hold="📦 보유주식", alloc="🥧 분류별 비율", perf="📈 수익률 분석",
-           goal="🎯 목표와 72의 법칙", rebal="⚖️ 리밸런싱 체크", stop="🚦 손절 라인 모니터",
-           fx="🌏 환율 효과 분석", report="🤖 자동 진단 리포트", news="📰 보유종목 뉴스", db="🗃️ 데이터베이스")
+           risk="🛡️ 위험 분석", goal="🎯 목표와 72의 법칙", mc="🎲 몬테카를로 목표 시뮬레이션",
+           rebal="⚖️ 리밸런싱 체크", stop="🚦 손절 라인 모니터", fx="🌏 환율 효과 분석",
+           report="🧠 AI 투자 리포트", news="📰 보유종목 뉴스", db="🗃️ 데이터베이스")
+ORDER = ["diary", "hold", "alloc", "perf", "risk", "goal", "mc", "rebal", "stop", "fx", "report", "news"]   # 페이지 순서
 MORE_TITLE = "매매일기 more"                                    # 하위 페이지 (아이콘 📚)
 DB = dict(diary="매매일기", trade="매매일지", hold="보유주식")
 

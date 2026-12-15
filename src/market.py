@@ -42,3 +42,14 @@ def load(T, start):
         s = first_ok(syms, start)
         if len(s): bench[name] = align(s, idx) * (fx if BENCH_KRW[name] else 1)
     return dict(idx=idx, fx=fx, px=pd.DataFrame(px), usd=pd.DataFrame(usd), bench=pd.DataFrame(bench), fails=fails)
+
+def monthly_returns(start):
+    """몬테카를로용: 지수의 과거 월수익률 (해외는 원화 환산)"""
+    fx = history("USD/KRW", start)
+    out = {}
+    for name, syms in BENCH.items():
+        s = first_ok(syms, start)
+        if s.empty: continue
+        if BENCH_KRW[name]: s = (s * fx.reindex(s.index, method="ffill")).dropna()
+        out[name] = s.resample("ME").last().pct_change()
+    return pd.DataFrame(out).dropna()

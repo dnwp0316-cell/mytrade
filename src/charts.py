@@ -127,3 +127,45 @@ def cover(S, C, stamp):
     buf = io.BytesIO(); fig.savefig(buf, format="png", dpi=120); plt.close(fig)
     os.makedirs(OUT_DIR, exist_ok=True); open(os.path.join(OUT_DIR, "cover.png"), "wb").write(buf.getvalue())
     return buf.getvalue()
+
+### 6. 위험 분석: 고점 대비 하락폭(언더워터) + 보유종목 상관관계 히트맵
+def risk(RK, corr, names, stamp):
+    fig, (a, b) = plt.subplots(1, 2, figsize=(11, 4.6), gridspec_kw=dict(width_ratios=[1.25, 1], wspace=0.3))
+    for i, (n, st) in enumerate(RK.items()):
+        dd = st["dd"]; col = PALETTE[i]
+        if i == 0: a.fill_between(dd.index, dd, 0, color=col, alpha=0.18, lw=0)
+        a.plot(dd.index, dd, color=col, lw=3 if i == 0 else 1.6, label=f"{n} (MDD {st['MDD']:.1f}%)")
+    a.axhline(0, color=INK2, lw=1); a.yaxis.set_major_formatter(mt.FuncFormatter(lambda v, _: f"{v:.0f}%"))
+    a.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%y.%m")); a.legend(loc="lower left", fontsize=9)
+    a.set_title("고점 대비 하락폭 (기준가 기준)")
+    if corr is not None:
+        cmap = matplotlib.colors.LinearSegmentedColormap.from_list("div", [DOWN, "#efefef", UP])
+        lab = [SHORT.get(t, names.get(t, t)[:8]) for t in corr.columns]
+        b.imshow(corr.values, cmap=cmap, vmin=-1, vmax=1); b.grid(False)
+        b.set_xticks(range(len(lab)), lab, rotation=40, ha="right", fontsize=9); b.set_yticks(range(len(lab)), lab, fontsize=9)
+        for (i, j), v in np.ndenumerate(corr.values):
+            b.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=9, color=INK)
+        for sp in b.spines.values(): sp.set_visible(False)
+        b.set_title("보유종목 일수익률 상관관계")
+    else: b.axis("off")
+    fig.text(0.99, -0.06, f"기준 {stamp} KST · 상관관계: 빨강=같이 움직임, 파랑=반대로 움직임 (분산 효과)", ha="right", fontsize=9, color=INK2)
+    return png(fig, "risk.png")
+
+### 7. 몬테카를로 팬 차트: 10~90% 범위, 25~75% 범위, 중앙값 vs 원금 · 연 10% 목표
+def montecarlo(MC, stamp):
+    p = MC["pct"]; eok = mt.FuncFormatter(lambda v, _: f"{v / 1e8:,.0f}억" if v >= 1e9 else f"{v / 1e8:,.1f}억")
+    fig, a = plt.subplots(figsize=(11, 4.8))
+    a.fill_between(p.index, p.p10, p.p90, color="#cce3fd", lw=0, label="10~90% 범위")
+    a.fill_between(p.index, p.p25, p.p75, color="#84b9f3", lw=0, label="25~75% 범위")
+    a.plot(p.index, p.p50, color="#1757ac", lw=3, label="중앙값")
+    a.plot(MC["goal"].index, MC["goal"], color=PALETTE[1], lw=2, ls="--", label="연 10% 목표")
+    a.plot(MC["principal"].index, MC["principal"], color=INK, lw=1.6, ls=":", label="넣은 원금")
+    ys = spread([p.p50.iloc[-1], MC["goal"].iloc[-1], MC["principal"].iloc[-1]], (p.p90.max()) * 0.06)
+    for (txt, v), y in zip([("중앙값", p.p50.iloc[-1]), ("목표", MC["goal"].iloc[-1]), ("원금", MC["principal"].iloc[-1])], ys):
+        a.annotate(f"{txt} {v / 1e8:,.1f}억", (p.index[-1], v), xytext=(p.index[-1] + 0.4, y), textcoords="data",
+                   va="center", fontsize=10, fontweight="bold", color=INK)
+    a.set_xlim(0, p.index[-1] * 1.13); a.set_ylim(0, None); a.yaxis.set_major_formatter(eok)
+    a.xaxis.set_major_formatter(mt.FuncFormatter(lambda v, _: f"{v:.0f}년")); a.legend(loc="upper left", fontsize=9)
+    a.set_title(f"앞으로 30년, 매달 같은 금액을 계속 넣으면? (과거 월수익률 {MC['hist']['months']}개월로 {MC_PATHS:,}회 시뮬레이션)")
+    fig.text(0.99, 0.005, f"기준 {stamp} KST · 과거 수익률이 미래를 보장하지 않음", ha="right", fontsize=9, color=INK2)
+    return png(fig, "montecarlo.png")

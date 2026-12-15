@@ -117,3 +117,44 @@ def fx_effect(T, H, fx):
     eff = val * (1 - avg / cur)
     return dict(평균환율=avg, 현재환율=cur, 환율변화=(cur / avg - 1) * 100, 평가=val, 수익=pnl, 환율효과=eff, 가격효과=pnl - eff,
                 매입=held["매입금액"].sum())
+
+### 8. 위험 분석: 현금흐름을 뺀 시간가중수익률(TWR)로 '기준가'를 만들어 펀드처럼 평가
+def daily_ret(C):                                               # r_t = (평가_t − 그날 순입금) ÷ 평가_(t−1) − 1
+    V, cf = C["평가"], C["순투자"].diff().fillna(C["순투자"])
+    prev = V.shift(1)
+    return ((V - cf) / prev - 1)[prev > 0].dropna()
+
+def risk_stats(r, ref=None):
+    if len(r) < 5: return None
+    nav = (1 + r).cumprod(); dd = nav / nav.cummax() - 1
+    ann = nav.iloc[-1] ** (252 / len(r)) - 1; vol = r.std() * np.sqrt(252)
+    out = dict(TWR=(nav.iloc[-1] - 1) * 100, 연환산=ann * 100, 변동성=vol * 100, MDD=dd.min() * 100,
+               샤프=(ann - RF) / vol if vol else np.nan, 베타=np.nan, nav=nav * 1000, dd=dd * 100)
+    if ref is not None:
+        x = pd.concat([r, ref], axis=1, join="inner").dropna()
+        if len(x) > 5 and x.iloc[:, 1].var() > 0: out["베타"] = x.cov().iloc[0, 1] / x.iloc[:, 1].var()
+    return out
+
+def risk(C, M):
+    t0 = C["손익률"].first_valid_index(); r = daily_ret(C)
+    bret = {n: M["bench"][n][t0:].pct_change().dropna() for n in M["bench"]}
+    ref = bret.get("코스피200")
+    out = {"내 포트폴리오": risk_stats(r, ref)} | {n: risk_stats(b, ref) for n, b in bret.items()}
+    held = [c for c in M["px"].columns if c in M["held"]]
+    corr = M["px"][held][t0:].pct_change().dropna().corr() if len(held) > 1 else None
+    return {k: v for k, v in out.items() if v}, corr
+
+### 9. 몬테카를로: 과거 월수익률을 무작위 복원추출(부트스트랩) → 매달 적립하며 N년 뒤 자산 분포
+def montecarlo(mret, w, v0, monthly, years=30, n=MC_PATHS, seed=42):
+    r = (mret[list(w)] * pd.Series(w)).sum(axis=1).values             # 내 비중으로 섞은 과거 월수익률
+    rng = np.random.default_rng(seed); V = np.full(n, float(v0)); pct = []
+    for t in range(12 * years):
+        V = (V + monthly) * (1 + r[rng.integers(0, len(r), n)])
+        pct.append(np.percentile(V, [10, 25, 50, 75, 90]))
+    pct = pd.DataFrame(pct, columns=["p10", "p25", "p50", "p75", "p90"], index=np.arange(1, 12 * years + 1) / 12)
+    rm = (1 + GOAL_RATE) ** (1 / 12) - 1; t = pct.index.values * 12
+    goal = v0 * (1 + rm) ** t + monthly * ((1 + rm) ** t - 1) / rm      # 연 10%로 꾸준히 갔을 때
+    principal = v0 + monthly * t
+    return dict(pct=pct, goal=pd.Series(goal, pct.index), principal=pd.Series(principal, pct.index),
+                p_goal=(V >= goal[-1]).mean() * 100, p_loss=(V < principal[-1]).mean() * 100,
+                hist=dict(mean=r.mean() * 12 * 100, vol=r.std() * np.sqrt(12) * 100, months=len(r)))

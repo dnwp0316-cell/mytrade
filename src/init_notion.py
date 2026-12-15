@@ -20,7 +20,7 @@ def skeleton(page):
     N.req("POST", "/pages", {"parent": {"page_id": page}, "icon": {"type": "emoji", "emoji": "📚"},
                              "properties": {"title": {"title": [N.rt(MORE_TITLE)]}}})        # 매매일기 more (하위 페이지)
     rest = []
-    for k in ["hold", "alloc", "perf", "goal", "rebal", "stop", "fx", "report", "news"]: rest += [N.h2(SEC[k]), N.para(WAIT)]
+    for k in ORDER[1:]: rest += [N.h2(SEC[k]), N.para(WAIT)]
     N.append(page, rest + [N.h2(SEC["db"])])
     N.req("PATCH", f"/pages/{page}", {"icon": {"type": "emoji", "emoji": "📈"}})
     print("🆕 페이지 구조 생성")
